@@ -19,68 +19,21 @@ emails and personality histories are never request inputs.
 
 ## Secure runtime and approvals
 
-The concrete user action for the local pilot is: **open `Generate Fonster Sounds.command`
-on the Air and enter an existing ElevenLabs key in the hidden Terminal prompt**. Do not
-send the key in chat. This optional one-time handoff uses a key the owner already controls;
-the agent has not retrieved the encrypted PictureGrid key or created a new credential.
-The key is not put into a shell argument, environment file, Keychain, log or app bundle.
-The launcher needs a real Terminal and refuses piped input before prompting. It reads
-`GET /v1/user/subscription`, retains only the five allowlisted fields and check time, and
-requires an active paid plan, a fresh sufficient included balance and canonical overage
-extension exactly zero. It does not alter settings. The four one-second greetings reserve
-at most 160 estimated credits across their durable lifetime ledger; uncertain calls remain
-held and are never automatically retried. Nothing is automatically imported into the app.
+The Terminal launcher `Generate Fonster Sounds.command` asks for two distinct credentials.
+It uses the ElevenLabs account key only to read subscription metadata. It uses a token
+with the `sfx` scope to request audio from `voice.nathanfennel.com`. Supply the Voice
+token via `VOICE_API_TOKEN` or enter it at the hidden prompt. The launcher requires
+a Terminal and keeps both credentials out of the output files.
 
-This is a ready local execution route, separate from deploying a server job. It needs no
-new installation, persistent credential setup or backend change. It does require the
-owner's secure entry of a currently usable key with subscription-read and sound-effects
-access. Six offline tests pass for zero-call dry run, non-Terminal refusal, account gates,
-allowlisted bounded subscription reads, private output, durable resume/ambiguous holds and
-absence of saved test credentials. No live key, account check, generation, spend or audition
-has occurred in this session. `python3 script/run_sound_pilot.py` is an offline dry run;
-`python3 script/verify_sound_pilot.py` uses fake credentials and transport only. Generated
-files would stay under private `evidence/elevenlabs-greeting-pilot/` for later offline curation.
+The account check retains the plan, account status, character count, character limit,
+maximum credit extension, and check time. It requires an active paid plan, sufficient
+included credits, and a maximum credit extension of zero. The four greetings reserve
+160 estimated credits in a persistent ledger. Failed or uncertain attempts retain their
+reservation for review. Generated audio stays in private `evidence/elevenlabs-greeting-pilot/`
+for audition.
 
-The alternative existing-server route below remains unwired; do not decrypt or copy its
-production credential merely to operate this prototype.
-
-Read-only metadata on 2026-10-07 confirmed `ELEVENLABS_API_KEY`, encrypted, in **Production**
-on the existing `picturegrid-tts-backend` Vercel project. The Air's PictureGrid source uses
-`process.env.ELEVENLABS_API_KEY` in `api/_lib/elevenlabs.js` for `/v1/text-to-speech/`.
-This establishes location and existing use; it does not establish sound-effects key scope,
-available credits or the account's commercial plan. No secret value was retrieved, decrypted,
-printed, pulled into a local env file or copied to Fonsters.
-
-The connector's environment-list action returned 403. The installed Vercel CLI's metadata-only
-`env ls production` succeeded using its existing session. That CLI also reported automatically
-updating its existing official Vercel Claude plugin. No backend code or environment was changed.
-
-Keep the key in the already-approved server runtime. A future bounded job can run this tool
-there and return reviewed audio files to Fonsters. Nathan has authorized use of the existing
-remaining included API credits, with no top-up, overage, purchase or subscription change.
-Before execution, these secure runtime/account prerequisites still need to be resolved:
-
-1. Reuse of that account/key for Fonsters sound effects, with its existing scope verified by
-   the account owner. Any new credential, broader scope or permanent cross-project access needs
-   a separate secure user handoff/approval.
-2. Confirm an active paid commercial-use plan and a fresh included-credit balance. Read only
-   `GET /v1/user/subscription` inside the approved runtime, retaining just tier, status,
-   character count/limit, `max_credit_limit_extension` and check time. The canonical extension
-   must already be **0** (usage-based billing disabled); refuse positive or `unlimited` values.
-   Do not change billing settings. The deprecated `allowed_to_extend_character_limit` and
-   `can_extend_character_limit` do not prove overage is disabled. Do not use `GET /v1/user`,
-   whose response can contain a secret API key. The runtime must allocate a bounded batch
-   ceiling within that confirmed balance, starting with the 160-credit pilot if affordable.
-3. The concrete server job/runtime wiring. No new endpoint, deployment, permission or persistent
-   credential setup has been made by this task.
-
-Never send the key in chat, a URL or a CLI argument. Never bundle it into the Apple app.
-ElevenLabs [API-key guidance](https://elevenlabs.io/docs/overview/administration/workspaces/api-keys)
-supports sound-effects scope restrictions and per-key credit quotas. An account-side quota is
-the provider-enforced hard ceiling; changing it requires the owner's approval. Our local ledger
-is a conservative estimate reservation, **not a guarantee about provider billing**.
-
-After those prerequisites, the operator can run the bounded pilot in its approved runtime:
+An operator who has already checked the account can run the same bounded generation
+from a private environment containing the scoped `VOICE_API_TOKEN`:
 
 ```sh
 python3 script/sound_pipeline.py generate --event greet --execute \
@@ -88,17 +41,11 @@ python3 script/sound_pipeline.py generate --event greet --execute \
   --output APPROVED_PERSISTENT_BATCH_FOLDER
 ```
 
-`ACCOUNT_PLAN` is the non-secret plan name confirmed by the operator. The runtime supplies its
-existing `ELEVENLABS_API_KEY`; this command does not configure or save a credential. The output
-must persist across invocations; an ephemeral Vercel function filesystem is unsuitable for
-resumable billing records. An approved job with durable storage/runtime wiring remains to be
-chosen. The script requires Python; if that approved server lacks it, port the runner or use an
-existing suitable job runtime before execution. Do not install a runtime without approval.
-
 ## Generation, failures and provenance
 
-The tool calls the official `/v1/sound-generation` endpoint with `eleven_text_to_sound_v2`,
-fixed duration and `mp3_44100_128`. Requests are sequential. An exclusive file lock protects
+The tool calls `POST https://voice.nathanfennel.com/v1/sfx` for fixed-duration MP3 clips.
+The Voice service serves a cache hit immediately and uses ElevenLabs on a miss. The tool polls
+queued jobs on the same host. Requests are sequential. An exclusive file lock protects
 one batch, the full pending estimate must fit the approved cap before the first call, and
 each reservation is atomically persisted **before** calling the provider. Resuming skips all
 previously attempted asset IDs. Prompt changes require a new ID. No automatic retries occur

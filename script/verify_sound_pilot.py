@@ -54,27 +54,27 @@ class PilotTests(unittest.TestCase):
             with self.subTest(change=change):
                 metadata = {**self.metadata, **change}
                 with self.assertRaises(ValueError):
-                    pilot.run('offline-test-only', self.output, lambda _: metadata, self.fake_audio)
+                    pilot.run('offline-account-key', self.output, lambda _: metadata, self.fake_audio, voice_token='offline-test-only')
                 self.assertEqual(self.calls, 0)
 
     def test_verified_pilot_has_durable_reservations_and_no_saved_key(self):
-        result = pilot.run('offline-test-only', self.output, self.account, self.fake_audio)
+        result = pilot.run('offline-account-key', self.output, self.account, self.fake_audio, voice_token='offline-test-only')
         self.assertEqual((self.calls, result['reserved_credits']), (4, 160))
         self.assertEqual(self.output.stat().st_mode & 0o077, 0)
         for path in self.output.rglob('*'):
             if path.is_file(): self.assertNotIn(b'offline-test-only', path.read_bytes())
         self.assertEqual(set(json.loads((self.output / 'subscription-metadata.json').read_text())),
                          set(pilot.FIELDS) | {'checked_at'})
-        pilot.run('offline-test-only', self.output, self.account, self.fake_audio)
+        pilot.run('offline-account-key', self.output, self.account, self.fake_audio, voice_token='offline-test-only')
         self.assertEqual(self.calls, 4)
 
     def test_uncertain_call_is_held_and_unaffordable_resume_stops(self):
         def timeout(request, credential):
             self.calls += 1
             raise TimeoutError()
-        with self.assertRaises(ValueError): pilot.run('offline-test-only', self.output, self.account, timeout)
+        with self.assertRaises(ValueError): pilot.run('offline-account-key', self.output, self.account, timeout, voice_token='offline-test-only')
         self.metadata['character_limit'] = 300  # 100 remain; 40 uncertain + 120 pending do not fit.
-        with self.assertRaises(ValueError): pilot.run('offline-test-only', self.output, self.account, self.fake_audio)
+        with self.assertRaises(ValueError): pilot.run('offline-account-key', self.output, self.account, self.fake_audio, voice_token='offline-test-only')
         self.assertEqual(self.calls, 1)
 
     def test_subscription_read_is_bounded_allowlisted_and_does_not_follow_auth_redirects(self):

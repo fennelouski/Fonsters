@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """User-operated, one-time hidden-key handoff. No persisted credential or app integration.
 
-Default: offline dry run. --execute needs a real Terminal and an existing key typed
-by its owner. Only subscription metadata is fetched before the four-clip pilot.
+Default: offline dry run. --execute needs a real Terminal, an existing ElevenLabs
+key for the subscription check and a separate scoped Voice API token for audio.
 """
 import argparse
 from datetime import datetime, timezone
@@ -49,7 +49,9 @@ def private_output(folder):
         raise ValueError('Use an owned batch directory accessible only to your user.')
 
 
-def run(credential, output, account_read=subscription, transport=pipeline.post):
+def run(credential, output, account_read=subscription, transport=pipeline.post, *, voice_token):
+    if not voice_token or voice_token == credential:
+        raise ValueError('A separate Voice API token is required.')
     metadata = account_read(credential)
     remaining = personal.remaining_included_credits(metadata)
     items = pipeline.plan(pipeline.REQUESTS, event='greet')
@@ -65,7 +67,7 @@ def run(credential, output, account_read=subscription, transport=pipeline.post):
     if len(allocation['requests']) != len(pending):
         raise ValueError('The remaining included balance cannot cover this pilot and held attempts.')
     pipeline.write_json(output / 'subscription-metadata.json', metadata)
-    result = pipeline.generate(items, output, PILOT_CAP, metadata['tier'], credential, transport)
+    result = pipeline.generate(items, output, PILOT_CAP, metadata['tier'], voice_token, transport)
     result.update({'included_balance_before': remaining, 'overage_disabled': True,
                    'credential_saved': False, 'production_assets_written': False,
                    'requires_human_audition': True})
@@ -79,7 +81,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.execute:
         result = pipeline.dry_report(pipeline.plan(pipeline.REQUESTS, event='greet'))
-        result['next'] = 'Open Generate Fonster Sounds.command and enter an existing key in its hidden Terminal prompt.'
+        result['next'] = 'Open Generate Fonster Sounds.command and enter the account key and scoped Voice API token in Terminal.'
         print(json.dumps(result, indent=2))
         return 0
     if not sys.stdin.isatty() or not sys.stderr.isatty():
@@ -94,10 +96,13 @@ def main(argv=None):
         print('No plan changes, purchases, top-ups, automatic retries or automatic app imports.')
         with warnings.catch_warnings():
             warnings.simplefilter('error', getpass.GetPassWarning)
-            credential = getpass.getpass('Existing ElevenLabs key (hidden; Return starts the account check): ')
+            credential = getpass.getpass('Existing ElevenLabs account key (hidden): ')
+            voice_token = os.getenv('VOICE_API_TOKEN') or getpass.getpass('Voice API token for sound effects (hidden): ')
         if not credential or len(credential) > 512 or any(c.isspace() for c in credential):
             raise ValueError('An existing key is required.')
-        result = run(credential, args.output)
+        if not voice_token or len(voice_token) > 512 or any(c.isspace() for c in voice_token):
+            raise ValueError('A scoped Voice API token is required.')
+        result = run(credential, args.output, voice_token=voice_token)
         print(json.dumps(result, indent=2))
         print('Saved locally. Review the sounds before adding them to Fonsters.')
         return 0

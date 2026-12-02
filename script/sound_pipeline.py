@@ -3,7 +3,7 @@
 
 The generate command is a dry run unless --execute AND an explicit credit cap and
 commercial plan are supplied. Execute belongs in an approved server runtime where
-ELEVENLABS_API_KEY already exists; never put credentials in arguments or this repo.
+VOICE_API_TOKEN already exists; never put credentials in arguments or this repo.
 """
 import argparse
 import array
@@ -20,12 +20,13 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUESTS = ROOT / 'docs/prototype/sound-audition/requests.json'
-API = 'https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128'
+API = 'https://voice.nathanfennel.com/v1/sfx'
 LICENSE = 'https://elevenlabs.io/sound-effects'
 RATE_SOURCE = 'https://elevenlabs.io/docs/overview/capabilities/sound-effects'
 SCHEMA_SOURCE = 'https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert'
@@ -77,7 +78,7 @@ def dry_report(items):
             'estimate_rate': CREDITS_PER_SECOND, 'rate_source': RATE_SOURCE,
             'schema_source': SCHEMA_SOURCE, 'license_source': LICENSE,
             'estimate_checked': '2026-10-07', 'asset_ids': [i['asset_id'] for i in items],
-            'next': 'Confirm a commercial paid plan, sound-effects key scope and an explicit credit cap. Keep the key in its approved server runtime.'}
+            'next': 'Confirm a commercial paid plan, a Voice API token scoped to sound effects and an explicit credit cap.'}
 
 
 class NoCredentialRedirect(urllib.request.HTTPRedirectHandler):
@@ -86,15 +87,33 @@ class NoCredentialRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def post(request, credential):
-    payload = json.dumps(request).encode()
+    payload = json.dumps({'text': request['text'], 'durationSeconds': request['duration_seconds'],
+        'promptInfluence': request['prompt_influence'], 'loop': request['loop']}).encode()
+    headers = {'Authorization': 'Bearer ' + credential, 'Accept': 'audio/mpeg, application/json'}
     req = urllib.request.Request(API, data=payload, method='POST',
-        headers={'xi-api-key': credential, 'Content-Type': 'application/json', 'Accept': 'audio/mpeg'})
+        headers={**headers, 'Content-Type': 'application/json'})
     opener = urllib.request.build_opener(NoCredentialRedirect())
-    with opener.open(req, timeout=60) as response:
-        data = response.read(10 * 1024 * 1024 + 1)
-        if len(data) > 10 * 1024 * 1024:
-            raise ValueError('Audio exceeded the per-clip size bound.')
-        return data, response.headers.get('character-cost')
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        with opener.open(req, timeout=max(1, min(30, deadline - time.monotonic()))) as response:
+            if response.status == 200 and response.headers.get('Content-Type', '').startswith('audio/mpeg'):
+                data = response.read(10 * 1024 * 1024 + 1)
+                if not data or len(data) > 10 * 1024 * 1024:
+                    raise ValueError('Voice API returned an empty or oversized audio file.')
+                return data, response.headers.get('character-cost')
+            if response.status != 202:
+                raise ValueError('Voice API returned an unexpected response.')
+            status_url = json.loads(response.read(8193)).get('statusUrl')
+        if not isinstance(status_url, str):
+            raise ValueError('Voice API did not return a status URL.')
+        poll_url = urllib.parse.urljoin(API, status_url)
+        parsed = urllib.parse.urlsplit(poll_url)
+        if (parsed.scheme != 'https' or parsed.netloc != 'voice.nathanfennel.com' or
+                not re.fullmatch(r'/v1/jobs/sfx/[A-Za-z0-9_-]+', parsed.path) or parsed.query or parsed.fragment):
+            raise ValueError('Voice API returned an invalid status URL.')
+        req = urllib.request.Request(poll_url, method='GET', headers=headers)
+        time.sleep(2)
+    raise TimeoutError('Voice API job did not finish before the polling deadline.')
 
 
 def generate(items, output, credit_cap, paid_plan, credential, transport=post):
@@ -291,7 +310,7 @@ def main(argv=None):
                     raise ValueError('Execute requires --approved-credits and --commercial-paid-plan. No credential read or API call occurred.')
                 if sum(i['estimated_credits'] for i in items) > args.approved_credits:
                     raise ValueError('Batch exceeds the approved estimate; no credential read or API call occurred.')
-                result = generate(items, args.output, args.approved_credits, args.commercial_paid_plan, os.getenv('ELEVENLABS_API_KEY'))
+                result = generate(items, args.output, args.approved_credits, args.commercial_paid_plan, os.getenv('VOICE_API_TOKEN'))
         print(json.dumps(result, indent=2))
         return 0
     except (ValueError, KeyError, OSError, json.JSONDecodeError):

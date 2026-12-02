@@ -40,6 +40,28 @@ class SoundPipelineTests(unittest.TestCase):
         self.assertFalse(report['credentials_read'])
         self.assertEqual(pipeline.dry_report(pipeline.plan(pipeline.REQUESTS))['estimated_credits'], 960)
 
+    def test_requests_scoped_voice_api_and_polls_for_audio(self):
+        class Reply(io.BytesIO):
+            def __init__(self, status, headers, data):
+                super().__init__(data)
+                self.status = status
+                self.headers = headers
+
+        status = '/v1/jobs/sfx/test-job'
+        with patch.object(pipeline.urllib.request, 'build_opener') as build, \
+             patch.object(pipeline.time, 'sleep'):
+            opener = build.return_value
+            opener.open.side_effect = [Reply(202, {}, json.dumps({'statusUrl': status}).encode()),
+                                       Reply(200, {'Content-Type': 'audio/mpeg'}, b'ID3fake')]
+            self.assertEqual(pipeline.post(self.items[0]['request'], 'scoped-token'), (b'ID3fake', None))
+            submit, poll = [call.args[0] for call in opener.open.call_args_list]
+            self.assertEqual(submit.full_url, pipeline.API)
+            self.assertEqual(set(json.loads(submit.data)), {'text', 'durationSeconds', 'promptInfluence', 'loop'})
+            self.assertEqual(submit.get_header('Authorization'), 'Bearer scoped-token')
+            self.assertEqual(poll.full_url, 'https://voice.nathanfennel.com' + status)
+            self.assertEqual(poll.get_header('Authorization'), 'Bearer scoped-token')
+            self.assertEqual(poll.get_method(), 'GET')
+
     def test_budget_resume_hash_and_cost_accounting(self):
         with self.assertRaises(ValueError):
             pipeline.generate(self.items, self.root, 159, 'test-paid-plan', 'test-only-placeholder', self.fake)
